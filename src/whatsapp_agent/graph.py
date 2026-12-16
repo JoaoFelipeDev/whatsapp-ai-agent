@@ -129,11 +129,6 @@ def _professional_name(store: BookingStore, professional_id: str) -> str:
     return professional_id
 
 
-def _thread_config(state: AgentState | None = None, phone: str | None = None) -> dict:
-    thread_id = phone or (state or {}).get("customer_phone") or "anon"
-    return {"configurable": {"thread_id": thread_id}}
-
-
 def build_graph(
     store: BookingStore,
     knowledge_base: str | Path,
