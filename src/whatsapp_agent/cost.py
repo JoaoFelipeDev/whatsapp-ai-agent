@@ -1,6 +1,6 @@
 """Estimativa de custo por conversa (nível gratuito = R$ 0).
 
-Tabela hipotética usada para o modelo padrão gemini-3.8-flash (preço pago
+Tabela hipotética para o modelo padrão gemini-3.5-flash-lite (preço pago
 publicado pela Google, convertido a BRL com câmbio ilustrativo). O tier
 gratuito do AI Studio não cobra — `actual_cost_brl` permanece 0.
 """
@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
-# USD / 1M tokens (Gemini 3.8 Flash, faixa paga de referência do curso).
-INPUT_USD_PER_1M = 0.75
-OUTPUT_USD_PER_1M = 3.75
+# USD / 1M tokens (Gemini 3.5 Flash-Lite, faixa paga de referência).
+INPUT_USD_PER_1M = 0.30
+OUTPUT_USD_PER_1M = 2.50
 # Câmbio ilustrativo só para relatório didático — não é cotação ao vivo.
 DEFAULT_USD_TO_BRL = 5.50
 

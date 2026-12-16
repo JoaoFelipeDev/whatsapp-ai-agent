@@ -5,77 +5,76 @@ Agente de atendimento e agendamento via WhatsApp para um negócio **fictício**
 Engenharia de IA Generativa. Desenvolvido contra **simulador** — sem número
 real de WhatsApp.
 
-> Status: **Fase 1 pronta.** LLM (Gemini gratuito) com tool calling, memória
-> por telefone, aprovação humana via `interrupt()` / `Command(resume=...)`,
-> rastreamento de tokens/custo e testes automatizados. RAG vetorial e MCP
-> vêm nas fases seguintes (`docs/architecture.md`).
+> Status: **Fase 2 pronta.** LLM Gemini Flash-Lite + tools + aprovação humana
+> + RAG vetorial local com avaliação before/after. MCP e comparação de
+> provedores vêm depois (`docs/architecture.md`).
 
 ## O que o agente faz
 
-- Responde dúvidas de preço/política a partir da base (`data/knowledge-base.md`),
-  citando a seção (RAG por palavra-chave nesta fase).
-- Consulta horários livres (`consultar_disponibilidade`), com filtro por
-  período e limite de quantidade.
-- Cria **solicitação pendente** de agendamento — **nunca confirma sozinho**.
-- Consulta status real (`consultar_solicitacao`).
-- Pede cancelamento (`solicitar_cancelamento`) → também pendente até a equipe.
-- Transfere para humano e **encerra o automático** naquela conversa.
-- A equipe aprova/recusa com `interrupt()` + `Command(resume=...)`.
+- Responde dúvidas de preço/política a partir da base, **citando a fonte**
+  (RAG vetorial padrão; keyword ainda disponível via `RAG_MODE=keyword`).
+- Consulta horários, cria solicitação **pendente**, consulta status, pede
+  cancelamento e transfere para humano.
+- A equipe aprova/recusa com `interrupt()` / `Command(resume=...)`.
+- Nunca confirma agendamento sozinho.
+
+## RAG — antes vs depois
+
+Avaliação automática das 20 perguntas de `docs/evaluation-questions.md`
+(termos esperados, sem LLM juiz). Detalhe: [`docs/rag-evaluation.md`](docs/rag-evaluation.md).
+
+| Métrica | Antes (palavra-chave) | Depois (vetorial) |
+| --- | --- | --- |
+| Acertos | 3 | **14** |
+| Erros | 13 | 2 |
+| Invenções | 0 | 0 |
+| N/A (tool) | 4 | 4 |
+
+Ajuste único: subchunks em Agendamento + “nunca deve fazer” (além da FAQ).
 
 ## Como rodar
 
 ```powershell
-# ambiente (uma vez)
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -e .
-# copie .env.example → .env e cole GOOGLE_API_KEY (AI Studio, gratuita)
+# .env: GOOGLE_API_KEY + LLM_MODEL=gemini-3.5-flash-lite
 
-# testes (não precisam de chave)
 $env:PYTHONPATH="src"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# demo scriptada do domínio (sem LLM)
-.\.venv\Scripts\python.exe -m whatsapp_agent.channel --demo
+# avaliação RAG (keyword não gasta embedding; vector indexa 1x e reusa .cache/)
+.\.venv\Scripts\python.exe scripts\evaluate_rag.py --mode keyword --write-md
+.\.venv\Scripts\python.exe scripts\evaluate_rag.py --mode vector --write-md
 
-# demo completa da Fase 1 (preço → agenda → aprovação → status → cancelamento)
 .\.venv\Scripts\python.exe scripts\demo_fase1.py
-
-# smokes
-.\.venv\Scripts\python.exe scripts\smoke_test.py
-.\.venv\Scripts\python.exe scripts\smoke_test_aprovacao.py
 ```
 
 ## Layout
 
 ```
 src/whatsapp_agent/
-  booking.py      agenda + requests; approve/reject só humanos
-  tools.py        funções de domínio permitidas ao agente
-  agent_tools.py  wrappers @tool (LangChain)
-  rag.py          baseline por palavra-chave
-  graph.py        LangGraph: route → question | booking | handoff + interrupt
-  state.py        estado, audit log, tokens/custo
-  cost.py         custo real (R$ 0) e hipotético
-  channel.py      canal simulado
-scripts/          smoke tests e demo_fase1.py
-data/             agenda + knowledge base fictícias
-docs/             arquitetura, decisões, perguntas de avaliação
-tests/
+  rag.py          keyword baseline + answer_question()
+  vector_rag.py   chunks, embeddings em cache, busca por cosseno
+  graph.py        LangGraph (question usa RAG_MODE)
+  cost.py         custo real R$ 0 + hipotético Flash-Lite
+  …
+scripts/evaluate_rag.py
+docs/rag-evaluation.md
+.cache/           vetores locais (gitignored)
 ```
 
-## Limitações conhecidas (aceitáveis na Fase 1)
+## Limitações conhecidas
 
-- Checkpointer **em memória** (some se o processo reiniciar).
-- Router por **palavra-chave**, não classificador LLM.
-- RAG por **palavra-chave** até a Fase 2 (embeddings).
-- Canal simulado; sem WhatsApp real e sem API paga.
+- Checkpointer em memória; router por palavra-chave.
+- Sem WhatsApp real; sem faturamento.
+- Q18/Q20 ainda falham no classificador extrativo (desconto/tatuagem).
 
-Decisões detalhadas: [`docs/decisions.md`](docs/decisions.md).
+Decisões: [`docs/decisions.md`](docs/decisions.md).
 
 ## Roadmap
 
-- [x] Phase 1: LLM + tools + memória + `interrupt()` + custo por conversa
-- [ ] Phase 2: embeddings + vector RAG, avaliação before/after
+- [x] Phase 1: LLM + tools + memória + `interrupt()` + custo
+- [x] Phase 2: embeddings + vector RAG + avaliação before/after
 - [ ] Phase 3: MCP server para agenda/aprovação
 - [ ] Phase 4: comparação de provedores
 - [ ] Phase 5: voz (opcional)

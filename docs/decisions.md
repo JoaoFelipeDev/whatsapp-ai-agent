@@ -1,7 +1,7 @@
-# Decisões — Fase 1
+# Decisões — Fase 1 e Fase 2
 
-Registro curto das escolhas feitas ao fechar a Fase 1 do agente
-(Barbearia Navalha & Cia, negócio fictício, simulador, Gemini gratuito).
+Registro curto das escolhas do agente (Barbearia Navalha & Cia, negócio
+fictício, simulador, Gemini gratuito).
 
 ## Timeout e retry do modelo
 
@@ -9,41 +9,43 @@ Registro curto das escolhas feitas ao fechar a Fase 1 do agente
 - Motivo: o free tier do Gemini às vezes demora minutos ou trava; falhar
   cedo com a mensagem original é melhor do que silêncio.
 - Erros de API/tool são impressos no terminal (`[LLM ERRO]` / `[TOOL ERRO]`)
-  e **não** são engolidos: a exceção do modelo propaga; erros de tool
-  voltam como payload para a LLM e também aparecem no log.
+  e **não** são engolidos.
 
-## Custo por conversa
+## Modelo de chat e custo
 
-- Estado acumula `input_tokens`, `output_tokens`, `estimated_cost_brl` e
-  `actual_cost_brl` a partir de `usage_metadata` das respostas.
-- **Custo real (tier gratuito AI Studio): R$ 0.**
-- **Custo hipotético:** tabela paga de referência do Gemini 3.8 Flash
-  (USD 0,75 / 1M input e USD 3,75 / 1M output) × câmbio ilustrativo 5,50.
-  Serve para o relatório do curso, não é cobrança real.
-- Código: `src/whatsapp_agent/cost.py`.
+- Modelo padrão: **`gemini-3.5-flash-lite`** (cota gratuita ~500 req/dia).
+  Evitar `gemini-3.8-flash` neste projeto (~20 req/dia).
+- **Custo real (tier gratuito): R$ 0.**
+- **Custo hipotético Flash-Lite:** USD 0,30 / 1M input e USD 2,50 / 1M output
+  × câmbio ilustrativo 5,50 (`src/whatsapp_agent/cost.py`).
 
-## Memória
+## Memória e aprovação humana (Fase 1)
 
-- Checkpointer `InMemorySaver` com `thread_id` = telefone do cliente.
-- `messages` (e tokens/custo/audit) usam reducer de acumulação no estado.
-- Limitação aceita: memória some se o processo reiniciar (sem checkpointer
-  persistente em disco/Postgres nesta fase).
+- Checkpointer `InMemorySaver` com `thread_id` = telefone.
+- Agendamento/cancelamento pendentes → `interrupt()` →
+  `Command(resume='aprovado'|'recusado')`.
+- Aprovar/recusar **não** são tools do agente.
 
-## Aprovação humana
+## RAG vetorial (Fase 2)
 
-- Agendamento e cancelamento nascem pendentes (`pending` /
-  `cancel_pending`).
-- O grafo pausa com `interrupt(resumo)`; a equipe retoma com
-  `Command(resume='aprovado'|'recusado')` e só então
-  `store.approve` / `store.reject` rodam.
-- Aprovar/recusar **não** são tools do agente (regra de negócio em
-  `booking.py`, intacta).
+| Parâmetro | Valor |
+| --- | --- |
+| Embedding | `gemini-embedding-001` (`EMBEDDING_MODEL`) |
+| Chunking | 1 chunk por seção `##`; FAQ, Agendamento e “nunca deve fazer” em subchunks (perguntas/`-` bullets). `CHUNK_VERSION=2` |
+| Índice | Cache local `.cache/kb_vectors_*.json` (gitignored); reindexa só se hash da base ou versão de chunk mudar |
+| top-k | `3` (`RAG_TOP_K`) |
+| Limiar | similaridade de cosseno ≥ `0.45` (`RAG_MIN_SCORE`); abaixo → abstém e oferece transferir |
+| Resposta | só trechos recuperados + `[fonte: título]`; baseline keyword via `RAG_MODE=keyword` |
 
-## Limitações aceitas (Fase 1)
+**Ajuste único após 1ª rodada vetorial:** subchunks também em Agendamento e
+“O que o agente nunca deve fazer” (além da FAQ). Efeito: Q4 (atraso/tolerância)
+passou a recuperar Agendamento; acertos RAG 12→14; invenções 0.
+
+## Limitações aceitas
 
 - Router por palavra-chave (sem classificador LLM).
-- RAG por sobreposição de palavras (sem embeddings) — resposta de preço
-  cita a seção da base.
 - Checkpointer só em memória.
-- Canal = simulador; sem número real de WhatsApp.
-- Sem faturamento / sem API paga da OpenAI.
+- Canal = simulador; sem WhatsApp real / sem API paga.
+- Perguntas 11–14 são de tool — fora do escopo do RAG (`n/a-tool`).
+- Q18 (desconto 50%) e Q20 (tatuagem) ainda falham no classificador extrativo
+  quando o trecho recuperado não deixa a recusa explícita o bastante.

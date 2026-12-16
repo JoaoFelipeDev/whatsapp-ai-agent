@@ -14,7 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from .agent_tools import cancellation_policy_note, make_agent_tools
 from .booking import BookingStore
 from .cost import free_tier_actual_cost_brl, hypothetical_cost_brl, usage_from_message
-from .rag import load_sections, search
+from .rag import answer_question
 from .state import AgentState
 
 BOOKING_WORDS = (
@@ -34,7 +34,7 @@ BOOKING_WORDS = (
 )
 HANDOFF_WORDS = ("humano", "pessoa", "atendente", "reclamacao", "reclamação")
 
-DEFAULT_LLM_MODEL = "gemini-3.8-flash"
+DEFAULT_LLM_MODEL = "gemini-3.5-flash-lite"
 LLM_TIMEOUT_SECONDS = 30.0
 LLM_MAX_RETRIES = 2
 
@@ -173,7 +173,6 @@ def build_graph(
             "langgraph is not installed yet: pip install -e . (inside a venv)"
         ) from error
 
-    sections = load_sections(knowledge_base)
     customer_context: dict[str, Any] = {}
     agent_tools = make_agent_tools(store, customer_context)
     tools_by_name = {t.name: t for t in agent_tools}
@@ -192,22 +191,12 @@ def build_graph(
                 "messages": [{"role": "assistant", "content": HANDED_OFF_REPLY}],
             }
         query = state["messages"][-1]["content"]
-        found = search(query, sections)
-        if found:
-            top = found[0]
-            body = top["text"].strip().split("\n\n")[0].strip()
-            if len(body) > 500:
-                body = body[:500].rstrip() + "…"
-            reply = f"{body}\n\n[fonte: {top['title']}]"
-        else:
-            reply = (
-                "Não encontrei essa informação na base da barbearia. "
-                "Posso transferir você para a equipe, se quiser."
-            )
+        # RAG_MODE=vector (padrão) ou keyword — ver .env / docs/decisions.md
+        result = answer_question(query, knowledge_base)
         return {
-            "sources": found,
+            "sources": result.get("sources") or [],
             "intent": "question",
-            "messages": [{"role": "assistant", "content": reply}],
+            "messages": [{"role": "assistant", "content": result["answer"]}],
         }
 
     def booking_node(state: AgentState) -> AgentState:
