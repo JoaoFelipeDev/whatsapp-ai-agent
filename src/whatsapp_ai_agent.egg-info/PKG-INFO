@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: whatsapp-ai-agent
+Version: 0.1.0
+Summary: WhatsApp booking agent study project: LangGraph, RAG and MCP over a fictional local business
+Requires-Python: >=3.11
+Requires-Dist: langgraph
+Requires-Dist: langchain-core
+Requires-Dist: langchain-google-genai
+Requires-Dist: python-dotenv
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
