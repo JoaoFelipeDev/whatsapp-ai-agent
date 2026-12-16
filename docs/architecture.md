@@ -35,8 +35,9 @@ flowchart TD
 
 ## Roadmap
 
-1. **Phase 1 — Agent:** wire an LLM with tool calling into the LangGraph
-   skeleton, persistent memory per customer, human approval via `interrupt()`.
+1. **Phase 1 — Agent:** ~~wire an LLM with tool calling into the LangGraph
+   skeleton, memory per customer, human approval via `interrupt()`.~~ **Done**
+   (see `docs/decisions.md`). Checkpointer still in-memory by design for now.
 2. **Phase 2 — RAG:** embeddings + vector store, evaluation table with
    before/after numbers.
 3. **Phase 3 — MCP:** expose availability/pending-requests/approval as an

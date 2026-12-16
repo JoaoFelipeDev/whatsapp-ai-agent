@@ -1,54 +1,81 @@
 # WhatsApp AI Agent — booking assistant study project
 
-A WhatsApp customer-service and booking agent for a **fictional** local
-business (a barbershop), built as the hands-on project of a Generative AI
-engineering course. The goal is a portfolio-grade AI engineering case:
-LangGraph orchestration, RAG with cited sources, human-in-the-loop approval
-and an MCP server — with evaluation numbers, not just a demo.
+Agente de atendimento e agendamento via WhatsApp para um negócio **fictício**
+(Barbearia Navalha & Cia), feito como projeto de estudos de um curso de
+Engenharia de IA Generativa. Desenvolvido contra **simulador** — sem número
+real de WhatsApp.
 
-> Status: **skeleton**. Booking domain logic, agent tools, a keyword-RAG
-> baseline, the LangGraph shape and tests are in place. Wiring the LLM,
-> embeddings and MCP happens phase by phase (see `docs/architecture.md`).
-> All business data is fictional; no real WhatsApp number is involved.
+> Status: **Fase 1 pronta.** LLM (Gemini gratuito) com tool calling, memória
+> por telefone, aprovação humana via `interrupt()` / `Command(resume=...)`,
+> rastreamento de tokens/custo e testes automatizados. RAG vetorial e MCP
+> vêm nas fases seguintes (`docs/architecture.md`).
 
-## The idea
+## O que o agente faz
 
-Customers ask about services, prices and opening hours, check availability
-and request a booking — in Portuguese, the way they already talk to local
-businesses. The agent answers from a knowledge base **citing its source**,
-calls tools to check the agenda, and creates a *pending* booking request.
+- Responde dúvidas de preço/política a partir da base (`data/knowledge-base.md`),
+  citando a seção (RAG por palavra-chave nesta fase).
+- Consulta horários livres (`consultar_disponibilidade`), com filtro por
+  período e limite de quantidade.
+- Cria **solicitação pendente** de agendamento — **nunca confirma sozinho**.
+- Consulta status real (`consultar_solicitacao`).
+- Pede cancelamento (`solicitar_cancelamento`) → também pendente até a equipe.
+- Transfere para humano e **encerra o automático** naquela conversa.
+- A equipe aprova/recusa com `interrupt()` + `Command(resume=...)`.
 
-**The agent never confirms a booking on its own.** Confirmation, rejection
-and cancellation are human-only actions, deliberately not exposed as agent
-tools. Out-of-scope conversations hand off to a person.
+## Como rodar
 
-## Run it (no API key needed)
+```powershell
+# ambiente (uma vez)
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -e .
+# copie .env.example → .env e cole GOOGLE_API_KEY (AI Studio, gratuita)
 
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-PYTHONPATH=src python -m whatsapp_agent.channel --demo
+# testes (não precisam de chave)
+$env:PYTHONPATH="src"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# demo scriptada do domínio (sem LLM)
+.\.venv\Scripts\python.exe -m whatsapp_agent.channel --demo
+
+# demo completa da Fase 1 (preço → agenda → aprovação → status → cancelamento)
+.\.venv\Scripts\python.exe scripts\demo_fase1.py
+
+# smokes
+.\.venv\Scripts\python.exe scripts\smoke_test.py
+.\.venv\Scripts\python.exe scripts\smoke_test_aprovacao.py
 ```
 
 ## Layout
 
 ```
 src/whatsapp_agent/
-  booking.py   agenda + requests; human-only approve/reject/cancel
-  tools.py     the only tools the agent may call
-  rag.py       keyword baseline (embeddings land in Phase 2)
-  graph.py     LangGraph skeleton: route -> question | booking | handoff
-  state.py     graph state, incl. tool-call audit log and cost tracking
-  channel.py   simulated channel; real WhatsApp plugs in behind it later
-data/          fictional agenda + knowledge base
-docs/          architecture decisions and evaluation questions
-tests/         domain and RAG-baseline tests
+  booking.py      agenda + requests; approve/reject só humanos
+  tools.py        funções de domínio permitidas ao agente
+  agent_tools.py  wrappers @tool (LangChain)
+  rag.py          baseline por palavra-chave
+  graph.py        LangGraph: route → question | booking | handoff + interrupt
+  state.py        estado, audit log, tokens/custo
+  cost.py         custo real (R$ 0) e hipotético
+  channel.py      canal simulado
+scripts/          smoke tests e demo_fase1.py
+data/             agenda + knowledge base fictícias
+docs/             arquitetura, decisões, perguntas de avaliação
+tests/
 ```
+
+## Limitações conhecidas (aceitáveis na Fase 1)
+
+- Checkpointer **em memória** (some se o processo reiniciar).
+- Router por **palavra-chave**, não classificador LLM.
+- RAG por **palavra-chave** até a Fase 2 (embeddings).
+- Canal simulado; sem WhatsApp real e sem API paga.
+
+Decisões detalhadas: [`docs/decisions.md`](docs/decisions.md).
 
 ## Roadmap
 
-- [ ] Phase 1: LLM with tool calling in the graph, memory per customer,
-      human approval via `interrupt()`, cost per conversation
-- [ ] Phase 2: embeddings + vector RAG, evaluation before/after
-- [ ] Phase 3: MCP server for agenda/approval tools
-- [ ] Phase 4: provider comparison (cost, latency, quality in Portuguese)
-- [ ] Phase 5: voice messages (transcription), if it earns its place
+- [x] Phase 1: LLM + tools + memória + `interrupt()` + custo por conversa
+- [ ] Phase 2: embeddings + vector RAG, avaliação before/after
+- [ ] Phase 3: MCP server para agenda/aprovação
+- [ ] Phase 4: comparação de provedores
+- [ ] Phase 5: voz (opcional)

@@ -1,7 +1,6 @@
 """Smoke test: interrupt() + Command(resume=...) para aprovação e recusa.
 
-Não chama a API do modelo: cria a solicitação direto no store, posiciona o
-grafo após o nó de booking e demonstra os dois caminhos humanos.
+Não chama a API do modelo. Imprime cada etapa conforme acontece.
 
 Uso (PowerShell, na raiz do repositório):
     $env:PYTHONPATH="src"
@@ -26,23 +25,25 @@ from whatsapp_agent.graph import build_graph
 def _print_interrupt(result: dict) -> dict:
     interrupts = result.get("__interrupt__") or []
     if not interrupts:
-        print("Nenhum interrupt recebido.")
+        print("Nenhum interrupt recebido.", flush=True)
         return {}
     value = interrupts[0].value
-    print("Resumo para a equipe (interrupt):")
-    print(json.dumps(value, ensure_ascii=False, indent=2))
+    print("Resumo para a equipe (interrupt):", flush=True)
+    print(json.dumps(value, ensure_ascii=False, indent=2), flush=True)
     return value
 
 
 def _run_path(label: str, decision: str, phone: str, start: str) -> None:
-    print("=" * 60)
-    print(f"Caminho: {label} (resume={decision!r})")
-    print("=" * 60)
+    print("=" * 60, flush=True)
+    print(f"Caminho: {label} (resume={decision!r})", flush=True)
+    print("=" * 60, flush=True)
 
+    print("[1] Montando store + grafo…", flush=True)
     store = BookingStore(ROOT / "data" / "agenda.json")
     graph = build_graph(store, ROOT / "data" / "knowledge-base.md")
     config = {"configurable": {"thread_id": phone}}
 
+    print("[2] Criando solicitação pendente…", flush=True)
     request = store.create_request(
         "Cliente Demo",
         phone,
@@ -51,12 +52,9 @@ def _run_path(label: str, decision: str, phone: str, start: str) -> None:
         start,
         "diego",
     )
-    print(f"Solicitação criada: {request['id']} — status: {request['status']}")
-    print(
-        f"  {request['service_id']} com {request['professional_id']} "
-        f"em {request['date']} às {request['start']}"
-    )
+    print(f"    id={request['id']} status={request['status']}", flush=True)
 
+    print("[3] Posicionando grafo após booking…", flush=True)
     graph.update_state(
         config,
         {
@@ -67,9 +65,7 @@ def _run_path(label: str, decision: str, phone: str, start: str) -> None:
                 },
                 {
                     "role": "assistant",
-                    "content": (
-                        "Criei uma solicitação pendente. A equipe vai confirmar."
-                    ),
+                    "content": "Criei uma solicitação pendente. A equipe vai confirmar.",
                 },
             ],
             "customer_name": "Cliente Demo",
@@ -93,19 +89,20 @@ def _run_path(label: str, decision: str, phone: str, start: str) -> None:
         as_node="booking",
     )
 
+    print("[4] invoke → interrupt…", flush=True)
     paused = graph.invoke(None, config)
     summary = _print_interrupt(paused)
     assert summary.get("solicitacao_id") == request["id"]
 
-    print(f"\nEquipe decide: {decision}")
+    print(f"[5] Equipe decide: {decision}", flush=True)
     final = graph.invoke(Command(resume=decision), config)
     messages = final.get("messages") or []
     reply = messages[-1]["content"] if messages else "(sem resposta)"
     status = store.get_request(request["id"])["status"]
-    print(f"Status no store: {status}")
-    print("Resposta ao cliente:")
-    print(reply)
-    print()
+    print(f"[6] Status no store: {status}", flush=True)
+    print("Resposta ao cliente:", flush=True)
+    print(reply, flush=True)
+    print(flush=True)
 
 
 def main() -> int:

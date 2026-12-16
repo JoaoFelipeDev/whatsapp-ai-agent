@@ -1,11 +1,11 @@
 """Wrappers LangChain (@tool) sobre as funções de tools.py.
 
-Nesta fase: consultar_disponibilidade e criar_solicitacao_agendamento.
 Aprovar/recusar NÃO são tools — ficam no interrupt() humano do grafo.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from langchain_core.tools import BaseTool, tool
@@ -59,13 +59,36 @@ def filter_slots(
     return filtered[:limit]
 
 
+def cancellation_policy_note(
+    store: BookingStore, request: dict, *, now: datetime | None = None
+) -> str:
+    """Informa a regra de cancelamento sem custo (N horas antes), sem mudar booking.py."""
+    hours = int(store.agenda.get("regras", {}).get("cancelamento_gratis_ate_horas_antes", 2))
+    now = now or datetime.now()
+    try:
+        appointment = datetime.fromisoformat(f"{request['date']}T{request['start']}:00")
+    except ValueError:
+        return (
+            f"Regra da casa: cancelamento sem custo até {hours}h antes do horário."
+        )
+    free_until = appointment.timestamp() - hours * 3600
+    if now.timestamp() <= free_until:
+        return (
+            f"Cancelamento sem custo aplicável (mais de {hours}h de antecedência)."
+        )
+    return (
+        f"Atenção: faltam menos de {hours}h para o horário; "
+        "a equipe avalia se há custo conforme a política da casa."
+    )
+
+
 def make_agent_tools(
     store: BookingStore, customer_context: dict[str, Any] | None = None
 ) -> list[BaseTool]:
-    """Expõe as tools que o agente pode chamar nesta fase.
+    """Expõe as tools que o agente pode chamar.
 
-    `customer_context` é preenchido pelo nó de agendamento com nome/telefone
-    do estado — a tool de solicitação nunca confia nesses dados vindos do modelo.
+    `customer_context` é preenchido pelo grafo com nome, telefone e id da
+    solicitação do estado — tools sensíveis não confiam em dados inventados.
     """
     domain = make_tools(store)
     context = customer_context if customer_context is not None else {}
@@ -129,4 +152,74 @@ def make_agent_tools(
             nome, telefone, servico, data, horario, profissional
         )
 
-    return [consultar_disponibilidade, criar_solicitacao_agendamento]
+    @tool
+    def consultar_solicitacao(solicitacao_id: str | None = None) -> dict:
+        """Consulta o status real de uma solicitação no sistema.
+
+        Nunca invente confirmação: responda só o que esta tool devolver.
+        Se o cliente não passar o id, use a solicitação da conversa atual.
+
+        Args:
+            solicitacao_id: Id da solicitação (ex.: req-abcd1234). Opcional se
+                já houver solicitação no estado da conversa.
+
+        Returns:
+            Dados e status reais (pending, confirmed, rejected, cancel_pending,
+            cancelled) ou erro se não houver id / solicitação.
+        """
+        sid = (solicitacao_id or context.get("pending_request_id") or "").strip()
+        if not sid:
+            return {
+                "error": "nenhuma solicitação no contexto; peça o id ao cliente "
+                "ou crie uma solicitação antes"
+            }
+        found = domain["consultar_solicitacao"](sid)
+        if found is None:
+            return {"error": f"solicitação não encontrada: {sid}"}
+        return found
+
+    @tool
+    def solicitar_cancelamento(solicitacao_id: str | None = None) -> dict:
+        """Pede cancelamento: nasce como cancel_pending; NÃO cancela sozinho.
+
+        A equipe humana aprova ou recusa depois via interrupt(). Informe ao
+        cliente a regra de cancelamento sem custo até 2h antes, quando couber.
+        Se o id não for passado, usa a solicitação do estado da conversa.
+
+        Args:
+            solicitacao_id: Id da solicitação a cancelar. Opcional se já estiver
+                no estado.
+
+        Returns:
+            Solicitação com status cancel_pending, mais nota da política de 2h.
+        """
+        sid = (solicitacao_id or context.get("pending_request_id") or "").strip()
+        if not sid:
+            return {"error": "nenhuma solicitação no contexto para cancelar"}
+        updated = domain["solicitar_cancelamento"](sid)
+        note = cancellation_policy_note(store, updated)
+        return {**updated, "politica_cancelamento": note}
+
+    @tool
+    def transferir_para_humano(motivo: str) -> dict:
+        """Encerra o atendimento automático e chama a equipe humana.
+
+        Use fora do escopo, reclamação, pedido explícito de pessoa, ou quando
+        não souber responder sem inventar. Depois desta tool o agente não deve
+        continuar o atendimento automático nesta conversa.
+
+        Args:
+            motivo: Motivo curto da transferência (ex.: reclamação, fora do escopo).
+
+        Returns:
+            Confirmação de handoff com o motivo.
+        """
+        return domain["transferir_para_humano"](motivo)
+
+    return [
+        consultar_disponibilidade,
+        criar_solicitacao_agendamento,
+        consultar_solicitacao,
+        solicitar_cancelamento,
+        transferir_para_humano,
+    ]

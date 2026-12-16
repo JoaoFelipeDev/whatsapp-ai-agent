@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+import operator
+from typing import Annotated, TypedDict
 
 
 class AgentState(TypedDict, total=False):
-    messages: list[dict]          # conversation history (role/content)
+    messages: Annotated[list[dict], operator.add]  # histórico acumulado
     customer_name: str
     customer_phone: str
-    intent: str                   # "question" | "booking" | "handoff"
-    sources: list[dict]           # RAG sections used in the last answer
-    pending_request_id: str       # booking request waiting for human approval
+    intent: str  # "question" | "booking" | "handoff"
+    sources: list[dict]  # RAG sections used in the last answer
+    pending_request_id: str  # booking/cancel waiting for human approval
     needs_human: bool
-    tool_calls: list[dict]        # audit log: tool, args, result summary
-    estimated_cost_brl: float     # accumulated model cost for this conversation
+    handed_off: bool  # automático encerrado; sem reativação nesta conversa
+    tool_calls: Annotated[list[dict], operator.add]  # audit log
+    input_tokens: Annotated[int, operator.add]
+    output_tokens: Annotated[int, operator.add]
+    estimated_cost_brl: Annotated[float, operator.add]  # hipotético (tabela paga)
+    actual_cost_brl: Annotated[float, operator.add]  # tier gratuito = 0
