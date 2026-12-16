@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -14,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from .agent_tools import cancellation_policy_note, make_agent_tools
 from .booking import BookingStore
 from .cost import free_tier_actual_cost_brl, hypothetical_cost_brl, usage_from_message
+from .providers import DEFAULT_GEMINI_MODEL, make_chat_model, resolve_provider
 from .rag import answer_question
 from .state import AgentState
 
@@ -34,9 +34,7 @@ BOOKING_WORDS = (
 )
 HANDOFF_WORDS = ("humano", "pessoa", "atendente", "reclamacao", "reclamação")
 
-DEFAULT_LLM_MODEL = "gemini-3.5-flash-lite"
-LLM_TIMEOUT_SECONDS = 30.0
-LLM_MAX_RETRIES = 2
+DEFAULT_LLM_MODEL = DEFAULT_GEMINI_MODEL
 
 BOOKING_SYSTEM_PROMPT = """\
 Você atende pelo WhatsApp de uma barbearia fictícia de demonstração \
@@ -77,13 +75,6 @@ def route(state: AgentState) -> str:
     if any(word in last for word in BOOKING_WORDS):
         return "booking"
     return "question"
-
-
-def _load_llm_settings() -> tuple[str, str]:
-    load_dotenv()
-    api_key = (os.getenv("GOOGLE_API_KEY") or "").strip()
-    model = (os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL).strip() or DEFAULT_LLM_MODEL
-    return api_key, model
 
 
 def _history_to_lc_messages(messages: list[dict]) -> list:
@@ -148,12 +139,12 @@ def _invoke_llm(llm: Any, messages: list) -> AIMessage:
         raise
 
 
-def _usage_update(ai_message: AIMessage) -> dict[str, Any]:
+def _usage_update(ai_message: AIMessage, provider: str = "gemini") -> dict[str, Any]:
     inp, out = usage_from_message(ai_message)
     return {
         "input_tokens": inp,
         "output_tokens": out,
-        "estimated_cost_brl": hypothetical_cost_brl(inp, out),
+        "estimated_cost_brl": hypothetical_cost_brl(inp, out, provider=provider),
         "actual_cost_brl": free_tier_actual_cost_brl(),
     }
 
@@ -208,7 +199,8 @@ def build_graph(
                 "messages": [{"role": "assistant", "content": HANDED_OFF_REPLY}],
             }
 
-        api_key, model_name = _load_llm_settings()
+        load_dotenv()
+        provider_cfg = resolve_provider()
         _sync_context(state)
         pending_id = state.get("pending_request_id")
         handed_off = False
@@ -221,10 +213,10 @@ def build_graph(
             "actual_cost_brl": 0.0,
         }
 
-        if not api_key:
+        if not provider_cfg.available:
             reply = (
-                "Modelo não configurado: cole sua GOOGLE_API_KEY gratuita "
-                "do Google AI Studio no arquivo .env."
+                f"Modelo não configurado ({provider_cfg.name}): {provider_cfg.skip_reason}. "
+                "Defina a chave no .env (GOOGLE_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY)."
             )
             return {
                 "intent": "booking",
@@ -232,14 +224,7 @@ def build_graph(
                 "needs_human": True,
             }
 
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        llm = ChatGoogleGenerativeAI(
-            model=model_name,
-            google_api_key=api_key,
-            timeout=LLM_TIMEOUT_SECONDS,
-            max_retries=LLM_MAX_RETRIES,
-        ).bind_tools(agent_tools)
+        llm = make_chat_model(provider_cfg).bind_tools(agent_tools)
 
         today = date.today().isoformat()
         lc_messages = [
@@ -248,7 +233,7 @@ def build_graph(
         ]
 
         ai_message = _invoke_llm(llm, lc_messages)
-        for key, value in _usage_update(ai_message).items():
+        for key, value in _usage_update(ai_message, provider_cfg.name).items():
             usage_acc[key] = usage_acc.get(key, 0) + value
 
         for _ in range(6):
@@ -302,7 +287,7 @@ def build_graph(
                     )
                 )
             ai_message = _invoke_llm(llm, lc_messages)
-            for key, value in _usage_update(ai_message).items():
+            for key, value in _usage_update(ai_message, provider_cfg.name).items():
                 usage_acc[key] = usage_acc.get(key, 0) + value
 
         reply = _assistant_text(ai_message) or (

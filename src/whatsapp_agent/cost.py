@@ -1,19 +1,26 @@
-"""Estimativa de custo por conversa (nível gratuito = R$ 0).
+"""Estimativa de custo por conversa (nível gratuito = R$ 0 real).
 
-Tabela hipotética para o modelo padrão gemini-3.5-flash-lite (preço pago
-publicado pela Google, convertido a BRL com câmbio ilustrativo). O tier
-gratuito do AI Studio não cobra — `actual_cost_brl` permanece 0.
+Tabelas pagas de referência por provedor/modelo (hipotético didático).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-# USD / 1M tokens (Gemini 3.5 Flash-Lite, faixa paga de referência).
-INPUT_USD_PER_1M = 0.30
-OUTPUT_USD_PER_1M = 2.50
-# Câmbio ilustrativo só para relatório didático — não é cotação ao vivo.
+# Câmbio ilustrativo — não é cotação ao vivo.
 DEFAULT_USD_TO_BRL = 5.50
+
+# USD / 1M tokens (tabela paga de referência).
+# gemini-3.5-flash-lite; openai/gpt-oss-120b (Groq); z-ai/glm-5.3:free (OpenRouter = $0).
+RATES_USD_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini": (0.30, 2.50),
+    "groq": (0.33, 0.71),
+    "openrouter": (0.0, 0.0),
+}
+
+# Compat: taxas do Gemini (padrão do projeto).
+INPUT_USD_PER_1M = RATES_USD_PER_1M["gemini"][0]
+OUTPUT_USD_PER_1M = RATES_USD_PER_1M["gemini"][1]
 
 
 def usage_from_message(message: Any) -> tuple[int, int]:
@@ -30,12 +37,13 @@ def hypothetical_cost_brl(
     input_tokens: int,
     output_tokens: int,
     *,
+    provider: str = "gemini",
     usd_to_brl: float = DEFAULT_USD_TO_BRL,
 ) -> float:
     """Custo hipotético em BRL se a chamada fosse cobrada na tabela paga."""
-    usd = (input_tokens / 1_000_000) * INPUT_USD_PER_1M + (
-        output_tokens / 1_000_000
-    ) * OUTPUT_USD_PER_1M
+    rates = RATES_USD_PER_1M.get(provider, RATES_USD_PER_1M["gemini"])
+    inp_rate, out_rate = rates
+    usd = (input_tokens / 1_000_000) * inp_rate + (output_tokens / 1_000_000) * out_rate
     return round(usd * usd_to_brl, 6)
 
 

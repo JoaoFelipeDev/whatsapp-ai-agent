@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "navalha-mcp": {
+      "command": "CAMINHO_ABSOLUTO_PARA_.venv/Scripts/python.exe",
+      "args": [
+        "CAMINHO_ABSOLUTO_PARA_src/whatsapp_agent/mcp_server.py"
+      ],
+      "env": {
+        "PYTHONPATH": "CAMINHO_ABSOLUTO_PARA_src",
+        "GOOGLE_API_KEY": "SUA_CHAVE_GRATUITA_AI_STUDIO"
+      }
+    }
+  }
+}

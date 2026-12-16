@@ -40,7 +40,9 @@ flowchart TD
    (see `docs/decisions.md`). Checkpointer still in-memory by design for now.
 2. **Phase 2 — RAG:** ~~embeddings + local vector store + before/after
    evaluation.~~ **Done** (`docs/rag-evaluation.md`, `docs/decisions.md`).
-3. **Phase 3 — MCP:** expose availability/pending-requests/approval as an
-   MCP server usable from the editor.
-4. **Phase 4 — Providers:** same task across providers, cost/latency table.
+3. **Phase 3 — MCP:** ~~expose availability/pending-requests/approval as a
+   local stdio MCP server.~~ **Done** (`mcp_server.py`, `docs/mcp-cursor.example.json`).
+4. **Phase 4 — Providers:** ~~same task across providers, cost/latency table.~~
+   **Done** (`providers.py`, `scripts/compare_providers.py`,
+   `docs/provider-comparison.md`). Groq/OpenRouter pending local API keys.
 5. **Phase 5 — Voice (optional):** transcribe customer audio messages.
